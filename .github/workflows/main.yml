@@ -4,7 +4,6 @@ jobs:
   build:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
       - uses: actions/setup-java@v4
         with:
           distribution: 'temurin'
@@ -12,126 +11,226 @@ jobs:
       - uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: '8.5'
-      - name: Generate Project Files
+      - name: Unpack Project
         run: |
-          mkdir -p app/src/main/res/xml app/src/main/res/layout app/src/main/java/com/school/widget8a
+          python3 -c '
+          import os, xml.etree.ElementTree as ET
+          os.makedirs("app/src/main/res/xml", exist_ok=True)
+          os.makedirs("app/src/main/res/layout", exist_ok=True)
+          os.makedirs("app/src/main/java/com/school/widget8a", exist_ok=True)
 
-          cat << 'EOF' > app/src/main/AndroidManifest.xml
-          <?xml version="1.0" encoding="utf-8"?>
-          <manifest xmlns:android="http://android.com">
-              <uses-permission android:name="android.permission.SCHEDULE_EXACT_ALARM" />
-              <application
-                  android:allowBackup="true"
-                  android:label="Расписание 8А"
-                  android:theme="@android:style/Theme.Material.NoActionBar">
-                  <activity android:name=".MainActivity" android:exported="true">
-                      <intent-filter>
-                          <action android:name="android.intent.action.MAIN" />
-                          <category android:name="android.intent.category.LAUNCHER" />
-                      </intent-filter>
-                  </activity>
-                  <receiver android:name=".ScheduleWidget" android:exported="true">
-                      <intent-filter>
-                          <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
-                      </intent-filter>
-                      <meta-data
-                          android:name="android.appwidget.provider"
-                          android:resource="@xml/widget_info" />
-                  </receiver>
-              </application>
-          </manifest>
+          open("settings.gradle", "w").write("""pluginManagement { repositories { google(); mavenCentral(); gradlePluginPortal() } }
+          dependencyResolutionManagement { repositoriesMode.set(RepositoriesMode.FAIL_ON_PROJECT_REPOS); repositories { google(); mavenCentral() } }
+          rootProject.name = "SchoolWidget"
+          include ":app"
+          """)
+
+          open("build.gradle", "w").write("""plugins {
+              id "com.android.application" version "8.2.2" apply false
+              id "org.jetbrains.kotlin.android" version "1.9.22" apply false
+          }
+          """)
+
+          open("gradle.properties", "w").write("org.gradle.jvmargs=-Xmx2048m\nandroid.useAndroidX=true\n")
+
+          open("app/build.gradle", "w").write("""plugins {
+              id "com.android.application"
+              id "org.jetbrains.kotlin.android"
+          }
+          android {
+              namespace "com.school.widget8a"
+              compileSdk 34
+              defaultConfig {
+                  applicationId "com.school.widget8a"
+                  minSdk 26
+                  targetSdk 34
+                  versionCode 1
+                  versionName "1.0"
+              }
+              compileOptions { sourceCompatibility JavaVersion.VERSION_17; targetCompatibility JavaVersion.VERSION_17 }
+              kotlinOptions { jvmTarget = "17" }
+          }
+          dependencies { implementation "androidx.core:core-ktx:1.12.0" }
+          """)
+
+          ns = "http://android.com"
+          ET.register_namespace("android", ns)
+          A = lambda k: f"{{{ns}}}{k}"
+
+          m = ET.Element("manifest")
+          ET.SubElement(m, "uses-permission", {A("name"): "android.permission.SCHEDULE_EXACT_ALARM"})
+          app = ET.SubElement(m, "application", {A("allowBackup"): "true", A("label"): "Расписание 8А", A("theme"): "@android:style/Theme.Material.NoActionBar"})
+          act = ET.SubElement(app, "activity", {A("name"): ".MainActivity", A("exported"): "true"})
+          inf1 = ET.SubElement(act, "intent-filter")
+          ET.SubElement(inf1, "action", {A("name"): "android.intent.action.MAIN"})
+          ET.SubElement(inf1, "category", {A("name"): "android.intent.category.LAUNCHER"})
+          rec = ET.SubElement(app, "receiver", {A("name"): ".ScheduleWidget", A("exported"): "true"})
+          inf2 = ET.SubElement(rec, "intent-filter")
+          ET.SubElement(inf2, "action", {A("name"): "android.appwidget.action.APPWIDGET_UPDATE"})
+          ET.SubElement(rec, "meta-data", {A("name"): "android.appwidget.provider", A("resource"): "@xml/widget_info"})
+          ET.ElementTree(m).write("app/src/main/AndroidManifest.xml", encoding="utf-8", xml_declaration=True)
+
+          wi = ET.Element("appwidget-provider", {
+              A("minWidth"): "250dp", A("minHeight"): "110dp",
+              A("targetCellWidth"): "4", A("targetCellHeight"): "2",
+              A("updatePeriodMillis"): "1800000", A("initialLayout"): "@layout/widget_layout",
+              A("resizeMode"): "horizontal|vertical", A("widgetCategory"): "home_screen"
+          })
+          ET.ElementTree(wi).write("app/src/main/res/xml/widget_info.xml", encoding="utf-8", xml_declaration=True)
+
+          wl = ET.Element("LinearLayout", {
+              A("id"): "@+id/widget_root", A("layout_width"): "match_parent", A("layout_height"): "match_parent",
+              A("background"): "#141518", A("orientation"): "vertical", A("padding"): "14dp", A("gravity"): "center_vertical"
+          })
+          ET.SubElement(wl, "TextView", {A("id"): "@+id/tv_status", A("layout_width"): "wrap_content", A("layout_height"): "wrap_content", A("text"): "ЗАГРУЗКА...", A("textColor"): "#FF5500", A("textSize"): "11sp", A("textStyle"): "bold"})
+          ET.SubElement(wl, "TextView", {A("id"): "@+id/tv_now", A("layout_width"): "match_parent", A("layout_height"): "wrap_content", A("layout_marginTop"): "2dp", A("ellipsize"): "end", A("maxLines"): "1", A("text"): "—", A("textColor"): "#FFFFFF", A("textSize"): "19sp", A("textStyle"): "bold"})
+          row = ET.SubElement(wl, "LinearLayout", {A("layout_width"): "match_parent", A("layout_height"): "wrap_content", A("layout_marginTop"): "2dp", A("layout_marginBottom"): "8dp", A("orientation"): "horizontal"})
+          ET.SubElement(row, "TextView", {A("id"): "@+id/tv_timer_prefix", A("layout_width"): "wrap_content", A("layout_height"): "wrap_content", A("text"): "Начало в 13:15", A("textColor"): "#00D2FF", A("textSize"): "12sp"})
+          ET.SubElement(row, "Chronometer", {A("id"): "@+id/chronometer", A("layout_width"): "wrap_content", A("layout_height"): "wrap_content", A("layout_marginStart"): "4dp", A("countDown"): "true", A("textColor"): "#FF5500", A("textSize"): "12sp", A("textStyle"): "bold", A("visibility"): "gone"})
+          nxt = ET.SubElement(wl, "LinearLayout", {A("layout_width"): "match_parent", A("layout_height"): "wrap_content", A("background"): "#1F2126", A("orientation"): "vertical", A("paddingHorizontal"): "10dp", A("paddingVertical"): "6dp"})
+          ET.SubElement(nxt, "TextView", {A("layout_width"): "wrap_content", A("layout_height"): "wrap_content", A("text"): "ДАЛЕЕ (НАЖМИ ДЛЯ ЗАМЕН)", A("textColor"): "#888888", A("textSize"): "9sp"})
+          ET.SubElement(nxt, "TextView", {A("id"): "@+id/tv_next", A("layout_width"): "match_parent", A("layout_height"): "wrap_content", A("ellipsize"): "end", A("maxLines"): "1", A("text"): "—", A("textColor"): "#E0E0E0", A("textSize"): "13sp"})
+          ET.ElementTree(wl).write("app/src/main/res/layout/widget_layout.xml", encoding="utf-8", xml_declaration=True)
+          '
+      - name: Add Kotlin Sources
+        run: |
+          cat << 'EOF' > app/src/main/java/com/school/widget8a/MainActivity.kt
+          package com.school.widget8a
+          import android.app.*
+          import android.appwidget.*
+          import android.content.*
+          import android.graphics.Color
+          import android.os.Bundle
+          import android.widget.*
+          class MainActivity : Activity() {
+              override fun onCreate(savedInstanceState: Bundle?) {
+                  super.onCreate(savedInstanceState)
+                  val prefs = getSharedPreferences("subs", Context.MODE_PRIVATE)
+                  val root = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setBackgroundColor(Color.parseColor("#141518")); setPadding(48, 64, 48, 48) }
+                  val title = TextView(this).apply { text = "Замены 8А (на 18 часов)"; textSize = 20f; setTextColor(Color.parseColor("#FF5500")) }
+                  val hint = TextView(this).apply { text = "Формат:\n0: Физика (316)\n6: Отмена"; textSize = 13f; setTextColor(Color.parseColor("#AAAAAA")); setPadding(0, 16, 0, 24) }
+                  val input = EditText(this).apply { setText(prefs.getString("raw_text", "")); setTextColor(Color.WHITE); setBackgroundColor(Color.parseColor("#1F2126")); setPadding(32, 32, 32, 32); minLines = 5 }
+                  val btnSave = Button(this).apply {
+                      text = "СОХРАНИТЬ И ОБНОВИТЬ ВИДЖЕТ"; setBackgroundColor(Color.parseColor("#FF5500")); setTextColor(Color.WHITE)
+                      setOnClickListener {
+                          prefs.edit().putString("raw_text", input.text.toString().trim()).putLong("exp", System.currentTimeMillis() + 18 * 3600 * 1000L).apply()
+                          refreshWidget(); finish()
+                      }
+                  }
+                  val btnClear = Button(this).apply {
+                      text = "СБРОСИТЬ ЗАМЕНЫ"; setBackgroundColor(Color.parseColor("#333333")); setTextColor(Color.LTGRAY)
+                      setOnClickListener { prefs.edit().clear().apply(); input.setText(""); refreshWidget(); finish() }
+                  }
+                  root.addView(title); root.addView(hint); root.addView(input); root.addView(btnSave); root.addView(btnClear)
+                  setContentView(root)
+              }
+              private fun refreshWidget() {
+                  val intent = Intent(this, ScheduleWidget::class.java).apply { action = AppWidgetManager.ACTION_APPWIDGET_UPDATE }
+                  val ids = AppWidgetManager.getInstance(this).getAppWidgetIds(ComponentName(this, ScheduleWidget::class.java))
+                  intent.putExtra(AppWidgetManager.EXTRA_APPWIDGET_IDS, ids); sendBroadcast(intent)
+              }
+          }
           EOF
 
-          cat << 'EOF' > app/src/main/res/xml/widget_info.xml
-          <?xml version="1.0" encoding="utf-8"?>
-          <appwidget-provider xmlns:android="http://android.com"
-              android:minWidth="250dp"
-              android:minHeight="110dp"
-              android:targetCellWidth="4"
-              android:targetCellHeight="2"
-              android:updatePeriodMillis="1800000"
-              android:initialLayout="@layout/widget_layout"
-              android:resizeMode="horizontal|vertical"
-              android:widgetCategory="home_screen" />
-          EOF
-
-          cat << 'EOF' > app/src/main/res/layout/widget_layout.xml
-          <?xml version="1.0" encoding="utf-8"?>
-          <LinearLayout xmlns:android="http://android.com"
-              android:id="@+id/widget_root"
-              android:layout_width="match_parent"
-              android:layout_height="match_parent"
-              android:background="#141518"
-              android:orientation="vertical"
-              android:padding="14dp"
-              android:gravity="center_vertical">
-              <TextView
-                  android:id="@+id/tv_status"
-                  android:layout_width="wrap_content"
-                  android:layout_height="wrap_content"
-                  android:text="ЗАГРУЗКА..."
-                  android:textColor="#FF5500"
-                  android:textSize="11sp"
-                  android:textStyle="bold" />
-              <TextView
-                  android:id="@+id/tv_now"
-                  android:layout_width="match_parent"
-                  android:layout_height="wrap_content"
-                  android:layout_marginTop="2dp"
-                  android:ellipsize="end"
-                  android:maxLines="1"
-                  android:text="—"
-                  android:textColor="#FFFFFF"
-                  android:textSize="19sp"
-                  android:textStyle="bold" />
-              <LinearLayout
-                  android:layout_width="match_parent"
-                  android:layout_height="wrap_content"
-                  android:layout_marginTop="2dp"
-                  android:layout_marginBottom="8dp"
-                  android:orientation="horizontal">
-                  <TextView
-                      android:id="@+id/tv_timer_prefix"
-                      android:layout_width="wrap_content"
-                      android:layout_height="wrap_content"
-                      android:text="Начало в 13:15"
-                      android:textColor="#00D2FF"
-                      android:textSize="12sp" />
-                  <Chronometer
-                      android:id="@+id/chronometer"
-                      android:layout_width="wrap_content"
-                      android:layout_height="wrap_content"
-                      android:layout_marginStart="4dp"
-                      android:countDown="true"
-                      android:textColor="#FF5500"
-                      android:textSize="12sp"
-                      android:textStyle="bold"
-                      android:visibility="gone" />
-              </LinearLayout>
-              <LinearLayout
-                  android:layout_width="match_parent"
-                  android:layout_height="wrap_content"
-                  android:background="#1F2126"
-                  android:orientation="vertical"
-                  android:paddingHorizontal="10dp"
-                  android:paddingVertical="6dp">
-                  <TextView
-                      android:layout_width="wrap_content"
-                      android:layout_height="wrap_content"
-                      android:text="ДАЛЕЕ (НАЖМИ ДЛЯ ЗАМЕН)"
-                      android:textColor="#888888"
-                      android:textSize="9sp" />
-                  <TextView
-                      android:id="@+id/tv_next"
-                      android:layout_width="match_parent"
-                      android:layout_height="wrap_content"
-                      android:ellipsize="end"
-                      android:maxLines="1"
-                      android:text="—"
-                      android:textColor="#E0E0E0"
-                      android:textSize="13sp" />
-              </LinearLayout>
-          </LinearLayout>
+          cat << 'EOF' > app/src/main/java/com/school/widget8a/ScheduleWidget.kt
+          package com.school.widget8a
+          import android.app.*
+          import android.appwidget.*
+          import android.content.*
+          import android.graphics.Color
+          import android.os.*
+          import android.view.View
+          import android.widget.RemoteViews
+          import java.util.Calendar
+          class ScheduleWidget : AppWidgetProvider() {
+              override fun onUpdate(c: Context, m: AppWidgetManager, ids: IntArray) { ids.forEach { updateWidget(c, m, it) } }
+              override fun onReceive(c: Context, i: Intent) {
+                  super.onReceive(c, i)
+                  val m = AppWidgetManager.getInstance(c)
+                  onUpdate(c, m, m.getAppWidgetIds(ComponentName(c, ScheduleWidget::class.java)))
+              }
+              companion object {
+              private val BELLS = mapOf(-1 to ("09:40" to "10:20"), 0 to ("13:15" to "13:55"), 1 to ("14:00" to "14:40"), 2 to ("14:50" to "15:30"), 3 to ("15:40" to "16:20"), 4 to ("16:25" to "17:05"), 5 to ("17:10" to "17:50"), 6 to ("17:55" to "18:35"))
+                  private val BASE = mapOf(
+                      Calendar.MONDAY to mapOf(0 to "Русский язык (211)", 1 to "Разговор о важном (210)", 2 to "Английский язык (216)", 3 to "Геометрия (311)", 4 to "Геометрия (311)", 5 to "География (213)", 6 to "История (206)"),
+                      Calendar.TUESDAY to mapOf(0 to "Русский язык (208)", 1 to "Английский язык (216)", 2 to "История (106)", 3 to "Труд / технология (107)", 4 to "Алгебра (311)", 5 to "Биология (215)", 6 to "Башк. яз (307 / 317)"),
+                      Calendar.WEDNESDAY to mapOf(0 to "Русский язык (216)", 1 to "Литература (210)", 2 to "Химия (214)", 3 to "История (307)", 4 to "Алгебра (311)", 5 to "Английский язык (216)", 6 to "Физика (316)"),
+                      Calendar.THURSDAY to mapOf(-1 to "Россия — мои горизонты", 0 to "ОБЗР (206)", 1 to "Литература (210)", 2 to "Родной язык (210)", 3 to "Алгебра (311)", 4 to "Физика (316)", 5 to "Химия (214)"),
+                      Calendar.FRIDAY to mapOf(0 to "Родная литература", 1 to "География (213)", 2 to "Физ-ра (спортзал)", 3 to "Физ-ра (спортзал)", 4 to "Статистика (311)", 5 to "Информ. (109 / 314)", 6 to "Биология (215)")
+                  )
+                  private fun toSec(t: String) = t.split(":").map { it.toInt() }.let { it[0] * 3600 + it[1] * 60 }
+                  fun updateWidget(c: Context, mgr: AppWidgetManager, id: Int) {
+                      val v = RemoteViews(c.packageName, R.layout.widget_layout)
+                      val pi = PendingIntent.getActivity(c, 0, Intent(c, MainActivity::class.java), PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
+                      v.setOnClickPendingIntent(R.id.widget_root, pi)
+                      val cal = Calendar.getInstance()
+                      val day = cal.get(Calendar.DAY_OF_WEEK)
+                      val now = cal.get(Calendar.HOUR_OF_DAY) * 3600 + cal.get(Calendar.MINUTE) * 60 + cal.get(Calendar.SECOND)
+                      val sched = (BASE[day] ?: emptyMap()).toMutableMap()
+                      val prefs = c.getSharedPreferences("subs", Context.MODE_PRIVATE)
+                      if (System.currentTimeMillis() < prefs.getLong("exp", 0L)) {
+                          (prefs.getString("raw_text", "") ?: "").lines().forEach { line ->
+                              Regex("""^(-?\d+)\s*[:.-]\s*(.+)""").find(line.trim())?.let { m ->
+                                  val n = m.groupValues[1].toInt(); val s = m.groupValues[2].trim()
+                                  if (Regex("нет|отмен", RegexOption.IGNORE_CASE).containsMatchIn(s)) sched.remove(n) else sched[n] = "$s *"
+                              }
+                          }
+                      }
+                      val nums = sched.keys.sorted(); var nextWake: Int? = null
+                      val cyan = Color.parseColor("#00D2FF"); val orange = Color.parseColor("#FF5500")
+                      if (nums.isEmpty()) {
+                          v.setTextViewText(R.id.tv_status, "ОТДЫХ"); v.setTextViewText(R.id.tv_now, "Уроков нет")
+                          v.setTextViewText(R.id.tv_timer_prefix, "Выходной"); v.setTextColor(R.id.tv_timer_prefix, cyan)
+                          v.setViewVisibility(R.id.chronometer, View.GONE); v.setTextViewText(R.id.tv_next, "Завтра по расписанию")
+                      } else {
+                          var done = false
+                          for (i in nums.indices) {
+                              val n = nums[i]; val (sStr, eStr) = BELLS[n] ?: continue
+                              val s = toSec(sStr); val e = toSec(eStr); val nxt = nums.getOrNull(i + 1)
+                              val nxtTxt = if (nxt != null) "${if (nxt == -1) "Утро" else "$nxt-й"}: ${sched[nxt]} (${BELLS[nxt]?.first})" else "Конец уроков"
+                              val lblNow = if (n == -1) "УТРО" else "$n-Й УРОК"
+                              if (now in s until e) {
+                                  v.setTextViewText(R.id.tv_status, "ИДЁТ $lblNow"); v.setTextViewText(R.id.tv_now, sched[n])
+                                  v.setTextViewText(R.id.tv_timer_prefix, "До перемены:"); v.setTextColor(R.id.tv_timer_prefix, cyan)
+                                  v.setViewVisibility(R.id.chronometer, View.VISIBLE)
+                                  v.setChronometer(R.id.chronometer, SystemClock.elapsedRealtime() + (e - now) * 1000L, null, true)
+                                  v.setTextViewText(R.id.tv_next, nxtTxt); nextWake = e; done = true; break
+                              }
+                              if (now < s) {
+                                  val diff = s - now
+                                  v.setTextViewText(R.id.tv_status, if (i == 0) "БУДЕТ $lblNow" else "ПЕРЕМЕНА → $lblNow")
+                                  v.setTextViewText(R.id.tv_now, sched[n]); v.setTextViewText(R.id.tv_next, nxtTxt)
+                                  if (diff <= 600) {
+                                      v.setTextViewText(R.id.tv_timer_prefix, "До звонка:"); v.setTextColor(R.id.tv_timer_prefix, orange)
+                                      v.setViewVisibility(R.id.chronometer, View.VISIBLE)
+                                      v.setChronometer(R.id.chronometer, SystemClock.elapsedRealtime() + diff * 1000L, null, true)
+                                      nextWake = s
+                                  } else {
+                                      v.setTextViewText(R.id.tv_timer_prefix, "Начало в $sStr"); v.setTextColor(R.id.tv_timer_prefix, cyan)
+                                      v.setViewVisibility(R.id.chronometer, View.GONE); nextWake = s - 600
+                                  }
+                                  done = true; break
+                              }
+                          }
+                          if (!done) {
+                              v.setTextViewText(R.id.tv_status, "ГОТОВО"); v.setTextViewText(R.id.tv_now, "Уроки закончились")
+                              v.setTextViewText(R.id.tv_timer_prefix, "Можно домой"); v.setTextColor(R.id.tv_timer_prefix, cyan)
+                              v.setViewVisibility(R.id.chronometer, View.GONE); v.setTextViewText(R.id.tv_next, "На сегодня всё")
+                          }
+                      }
+                      mgr.updateAppWidget(id, v); wakeup(c, now, nextWake)
+                  }
+                  private fun wakeup(c: Context, now: Int, target: Int?) {
+                      val am = c.getSystemService(Context.ALARM_SERVICE) as AlarmManager
+                      val intent = Intent(c, ScheduleWidget::class.java).apply { action = AppWidgetManager.ACTION_APPWIDGET_UPDATE }
+                      val pi = PendingIntent.getBroadcast(c, 101, intent, PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
+                      val delay = if (target != null && target > now) (target - now) * 1000L + 500L else 3600 * 1000L
+                      val at = System.currentTimeMillis() + delay
+                      if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && !am.canScheduleExactAlarms()) am.set(AlarmManager.RTC_WAKEUP, at, pi)
+                      else am.setExactAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, at, pi)
+                  }
+              }
+          }
           EOF
 
       - name: Build Debug APK
